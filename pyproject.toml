@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "media-composer-studio-mcp"
+version = "1.0.0"
+description = "Universal 100% local, zero-GPU cross-platform MCP service for production video/audio/image assembly: concat with transitions & end cards, trim/speed/crop/rotate, multi-track audio mastering & sidechain ducking, CJK+EN Pillow subtitle burn-in, overlays, frame extraction, labeled contact sheets, social media packaging, and universal format conversion."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Julius" }]
+keywords = [
+  "mcp",
+  "ffmpeg",
+  "video-editing",
+  "audio-mixing",
+  "subtitles",
+  "pillow",
+  "social-media",
+  "contact-sheet",
+  "media-composer",
+  "local",
+]
+dependencies = [
+  "Pillow>=10.0.0",
+  "imageio-ffmpeg>=0.5.1",
+]
+
+[project.scripts]
+media-composer-studio-mcp = "media_composer_studio.mcp_server:main"
+media-composer-studio = "media_composer_studio.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

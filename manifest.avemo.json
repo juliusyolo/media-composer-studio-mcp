@@ -1,0 +1,468 @@
+{
+  "schemaVersion": "1",
+  "slug": "media-composer-studio",
+  "version": "1.0.0",
+  "name": "Media Composer Studio",
+  "summary": "100% local, zero-GPU cross-platform MCP service for production video, audio & image assembly: concat with transitions & end cards, audio mastering with ducking, CJK+EN Pillow subtitles, overlays, contact sheets & social exports.",
+  "description": "Turn raw AI clips, voiceovers, BGM, SFX, images, and SRT/VTT subtitles into broadcast-ready social and commercial deliverables **100% locally with zero GPU cost** on macOS, Linux, or Windows.\n\nDesigned as the universal local post-production hub alongside Colab Video Studio, Colab Image Studio, Colab Voice Studio, Colab Music & SFX Studio, and Colab Vision & Enhance Studio.\n\n### Cross-Platform Reliability Architecture\n- **Zero `drawtext` / `libass` dependency**: All styled subtitles, title/end cards, lower-thirds, and labeled contact sheets render via Pillow into transparent RGBA PNGs and composite via FFmpeg's universal `overlay` filter.\n- **Built-in CJK + English Typography**: Automatic system font discovery across macOS (`PingFang` / `STHeiti` / `Hiragino` / `Arial Bold`), Linux (`NotoSansCJK` / `DejaVuSans`), and Windows (`Microsoft YaHei` / `Arial Bold`), plus custom `font_path` override.\n- **Works Out-of-the-Box**: Prefers system `ffmpeg`/`ffprobe` in PATH when installed, seamlessly falling back to bundled `imageio-ffmpeg`.\n- **Universal Playback**: Always exports even-dimension H.264/AAC MP4s (`yuv420p` + `+faststart`) and handles silent video clips gracefully with auto-generated stereo `anullsrc`.\n\n### All 12 Production Tools\n1. `media_list_presets` — Social export presets, aspect ratios, caption styles & transitions.\n2. `media_doctor` — Inspect FFmpeg/FFprobe, Pillow, discovered CJK/Latin fonts & encoders.\n3. `media_probe` — Video/audio/image metadata & optional EBU R128 loudness stats.\n4. `media_concat` — Stitch clips & images (Ken Burns, transitions, fade-in/out, Pillow end cards).\n5. `media_trim_speed` — Trim, speed-ramp (0.25x–4.0x), crop, rotate, flip, reverse & mute.\n6. `media_mix_audio` — Multi-track audio mastering (original + VO + looped BGM + SFX + sidechain ducking + EBU R128 loudnorm).\n7. `media_burn_subtitles` — CJK+EN SRT/VTT or inline cue burn-in via Pillow RGBA overlays.\n8. `media_overlay` — Composite logos, images, PiP videos, and styled text badges/lower-thirds.\n9. `media_extract` — Extract audio tracks, muted video, or PNG/JPG frames.\n10. `media_contact_sheet` — Labeled dark/light PNG showcase grids from media lists or video keyframes.\n11. `media_package_social` — Reframe & export for TikTok, Reels, YouTube 1080p/4K, WeChat, X, GIF & Animated WebP.\n12. `media_convert` — Universal video, audio, and image format converter.",
+  "category": "automation",
+  "tags": [
+    "media",
+    "video",
+    "audio",
+    "ffmpeg",
+    "subtitles",
+    "editing",
+    "social-media",
+    "contact-sheet",
+    "local",
+    "mcp"
+  ],
+  "homepageUrl": "https://github.com/juliusyolo/media-composer-studio-mcp",
+  "docsUrl": "https://github.com/juliusyolo/media-composer-studio-mcp#readme",
+  "driver": {
+    "kind": "mcp",
+    "transport": "stdio",
+    "command": "uvx",
+    "timeoutMs": 120000,
+    "args": [
+      "--quiet",
+      "--from",
+      "git+https://github.com/juliusyolo/media-composer-studio-mcp@v1.0.0",
+      "media-composer-studio-mcp"
+    ],
+    "env": {
+      "MEDIA_COMPOSER_OUTPUT_DIR": "{{config.outputDir}}",
+      "MEDIA_COMPOSER_DEFAULT_FPS": "{{config.defaultFps}}",
+      "MEDIA_COMPOSER_DEFAULT_CRF": "{{config.defaultCrf}}",
+      "MEDIA_COMPOSER_FONT_PATH": "{{config.defaultFontPath}}",
+      "MEDIA_COMPOSER_FFMPEG_BIN": "{{config.ffmpegBin}}"
+    }
+  },
+  "configSchema": {
+    "outputDir": {
+      "label": "Output Directory",
+      "description": "Default local directory where rendered videos, audio mixes, frames, and contact sheets are saved.",
+      "type": "string",
+      "required": false,
+      "defaultValue": "~/media-composer-outputs"
+    },
+    "defaultFps": {
+      "label": "Default FPS",
+      "description": "Default output frame rate used when `fps` is omitted in `media_concat`.",
+      "type": "number",
+      "required": false,
+      "defaultValue": 24
+    },
+    "defaultCrf": {
+      "label": "Default H.264 CRF Quality",
+      "description": "Default libx264 CRF quality (lower is higher quality, 18 is visually transparent).",
+      "type": "number",
+      "required": false,
+      "defaultValue": 18
+    },
+    "defaultFontPath": {
+      "label": "Custom Font Path",
+      "description": "Optional path to a custom .ttf/.otf/.ttc font file for captions, cards, and badges (auto-discovers system CJK/Latin fonts when omitted).",
+      "type": "string",
+      "required": false
+    },
+    "ffmpegBin": {
+      "label": "Custom FFmpeg Path",
+      "description": "Optional explicit path to an ffmpeg executable (auto-discovers PATH ffmpeg or bundled imageio-ffmpeg when omitted).",
+      "type": "string",
+      "required": false
+    }
+  },
+  "actions": [
+    {
+      "name": "media_list_presets",
+      "description": "List all built-in social export presets (tiktok_9x16, reels_9x16, youtube_1080p, youtube_4k, wechat_share, x_twitter, gif, webp_anim), aspect ratios, caption styles, and transitions.",
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_doctor",
+      "description": "Inspect local FFmpeg/FFprobe binaries and versions, Pillow capabilities, discovered CJK & Latin system fonts, available encoders, and default output directory.",
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_probe",
+      "description": "Inspect any local video, audio, or image file: format, duration, file size, video/audio stream specs, and optional EBU R128 loudness measurements.",
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "media_path": { "type": "string", "minLength": 1 },
+          "measure_loudness": { "type": "boolean" }
+        },
+        "required": ["media_path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_concat",
+      "description": "Concatenate multiple video clips and/or still images (with optional trim, Ken Burns zoom, transitions, fade-in/out, and Pillow-rendered end card) into a universally playable H.264/AAC MP4.",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inputs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": { "type": "string", "minLength": 1 },
+                    "duration": { "type": "number", "minimum": 0.1, "maximum": 600 },
+                    "trim_start": { "type": "number", "minimum": 0 },
+                    "trim_end": { "type": "number", "minimum": 0 },
+                    "ken_burns": { "type": "string", "enum": ["none", "zoom_in", "zoom_out"] }
+                  },
+                  "required": ["path"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "aspect_ratio": { "type": "string", "enum": ["9:16", "16:9", "1:1", "4:5", "4:3", "21:9"] },
+          "width": { "type": "integer", "minimum": 16, "maximum": 7680 },
+          "height": { "type": "integer", "minimum": 16, "maximum": 4320 },
+          "fps": { "type": "number", "minimum": 1, "maximum": 120 },
+          "fit_mode": { "type": "string", "enum": ["cover", "contain", "blur_bg"] },
+          "transition": { "type": "string", "enum": ["cut", "crossfade", "fade_black", "wipeleft", "wiperight", "slideleft", "dissolve"] },
+          "transition_duration": { "type": "number", "minimum": 0.1, "maximum": 2.0 },
+          "fade_in": { "type": "number", "minimum": 0, "maximum": 30 },
+          "fade_out": { "type": "number", "minimum": 0, "maximum": 30 },
+          "end_card": {
+            "type": "object",
+            "properties": {
+              "logo_path": { "type": "string" },
+              "title": { "type": "string" },
+              "subtitle": { "type": "string" },
+              "duration": { "type": "number", "minimum": 0.2, "maximum": 30 },
+              "bg_color": { "type": "string" },
+              "text_color": { "type": "string" },
+              "font_path": { "type": "string" }
+            },
+            "additionalProperties": false
+          },
+          "crf": { "type": "integer", "minimum": 0, "maximum": 51 },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["inputs"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_trim_speed",
+      "description": "Trim, speed-ramp (0.25x-4.0x with chained audio atempo), crop, rotate (0/90/180/270), flip, reverse, or mute a video or audio file.",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "media_path": { "type": "string", "minLength": 1 },
+          "start_seconds": { "type": "number", "minimum": 0 },
+          "end_seconds": { "type": "number", "minimum": 0 },
+          "duration_seconds": { "type": "number", "minimum": 0.05 },
+          "speed": { "type": "number", "minimum": 0.25, "maximum": 4.0 },
+          "rotate": { "type": "integer", "enum": [0, 90, 180, 270] },
+          "flip": { "type": "string", "enum": ["none", "horizontal", "vertical"] },
+          "reverse": { "type": "boolean" },
+          "crop": {
+            "type": "object",
+            "properties": {
+              "x": { "type": "integer", "minimum": 0 },
+              "y": { "type": "integer", "minimum": 0 },
+              "w": { "type": "integer", "minimum": 2 },
+              "h": { "type": "integer", "minimum": 2 }
+            },
+            "required": ["w", "h"],
+            "additionalProperties": false
+          },
+          "mute": { "type": "boolean" },
+          "crf": { "type": "integer", "minimum": 0, "maximum": 51 },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["media_path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_mix_audio",
+      "description": "Multi-track audio mastering and automatic sidechain ducking: mix optional video audio, voiceover, auto-looped BGM (with fade-in/out & sidechain ducking), and timed SFX tracks with optional EBU R128 loudness normalization.",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "video_path": { "type": "string" },
+          "voiceover_path": { "type": "string" },
+          "bgm_path": { "type": "string" },
+          "sfx_tracks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string", "minLength": 1 },
+                "start_seconds": { "type": "number", "minimum": 0 },
+                "volume_db": { "type": "number", "minimum": -60, "maximum": 24 }
+              },
+              "required": ["path"],
+              "additionalProperties": false
+            }
+          },
+          "mute_original": { "type": "boolean" },
+          "original_volume_db": { "type": "number", "minimum": -60, "maximum": 24 },
+          "voiceover_volume_db": { "type": "number", "minimum": -60, "maximum": 24 },
+          "voiceover_delay_seconds": { "type": "number", "minimum": 0 },
+          "bgm_volume_db": { "type": "number", "minimum": -60, "maximum": 24 },
+          "bgm_fade_in": { "type": "number", "minimum": 0, "maximum": 30 },
+          "bgm_fade_out": { "type": "number", "minimum": 0, "maximum": 30 },
+          "duck_bgm": { "type": "boolean" },
+          "duck_amount_db": { "type": "number", "minimum": -30, "maximum": 0 },
+          "normalize_lufs": { "type": "number", "minimum": -36, "maximum": -5 },
+          "output_format": { "type": "string", "enum": ["mp4", "wav", "mp3", "m4a", "flac"] },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_burn_subtitles",
+      "description": "Burn .srt/.vtt subtitles or inline caption cues into a video using cross-platform Pillow RGBA PNG overlays (supports CJK + English auto-wrapping with zero drawtext/libass dependency).",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "video_path": { "type": "string", "minLength": 1 },
+          "subtitle_path": { "type": "string" },
+          "captions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "start": { "type": "number", "minimum": 0 },
+                "end": { "type": "number", "minimum": 0 },
+                "text": { "type": "string", "minLength": 1 }
+              },
+              "required": ["start", "end", "text"],
+              "additionalProperties": false
+            }
+          },
+          "style_preset": { "type": "string", "enum": ["social_bold", "cinema_clean", "karaoke_box", "minimal"] },
+          "font_size": { "type": "integer", "minimum": 10, "maximum": 200 },
+          "font_path": { "type": "string" },
+          "text_color": { "type": "string" },
+          "outline_color": { "type": "string" },
+          "box_color": { "type": "string" },
+          "position": { "type": "string", "enum": ["bottom", "center", "top"] },
+          "margin_y": { "type": "number", "minimum": 0 },
+          "max_chars_per_line": { "type": "integer", "minimum": 6, "maximum": 120 },
+          "crf": { "type": "integer", "minimum": 0, "maximum": 51 },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["video_path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_overlay",
+      "description": "Composite a logo, image, PiP video, and/or Pillow-rendered styled text badge or lower-third onto a video or image with position, scale, opacity, and time-window controls.",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "media_path": { "type": "string", "minLength": 1 },
+          "overlay_path": { "type": "string" },
+          "text": { "type": "string" },
+          "subtitle_text": { "type": "string" },
+          "position": { "type": "string", "enum": ["top_left", "top_right", "bottom_left", "bottom_right", "center", "top_center", "bottom_center"] },
+          "x": { "type": "integer" },
+          "y": { "type": "integer" },
+          "scale_ratio": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+          "opacity": { "type": "number", "minimum": 0.05, "maximum": 1.0 },
+          "margin": { "type": "integer", "minimum": 0, "maximum": 500 },
+          "start_seconds": { "type": "number", "minimum": 0 },
+          "end_seconds": { "type": "number", "minimum": 0 },
+          "bg_color": { "type": "string" },
+          "text_color": { "type": "string" },
+          "font_size": { "type": "integer", "minimum": 10, "maximum": 200 },
+          "crf": { "type": "integer", "minimum": 0, "maximum": 51 },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["media_path"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_extract",
+      "description": "Extract the audio track (wav/mp3/flac/m4a), muted video track (video_only), or PNG/JPG frames (by timestamps, num_frames, or sample_fps) from a video.",
+      "risk": "write",
+      "timeoutMs": 180000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "media_path": { "type": "string", "minLength": 1 },
+          "mode": { "type": "string", "enum": ["audio", "video_only", "frames"] },
+          "audio_format": { "type": "string", "enum": ["wav", "mp3", "flac", "m4a"] },
+          "sample_rate": { "type": "integer", "minimum": 8000, "maximum": 192000 },
+          "channels": { "type": "integer", "enum": [1, 2] },
+          "num_frames": { "type": "integer", "minimum": 1, "maximum": 200 },
+          "timestamps": {
+            "type": "array",
+            "items": { "type": "number", "minimum": 0 }
+          },
+          "sample_fps": { "type": "number", "minimum": 0.05, "maximum": 60 },
+          "image_format": { "type": "string", "enum": ["png", "jpg"] },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["media_path", "mode"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_contact_sheet",
+      "description": "Build a crisp labeled PNG showcase grid from either a list of images/videos or a single video (auto-sampling evenly spaced frames with timestamp labels).",
+      "risk": "write",
+      "timeoutMs": 180000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "inputs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                { "type": "string", "minLength": 1 },
+                {
+                  "type": "object",
+                  "properties": {
+                    "path": { "type": "string", "minLength": 1 },
+                    "label": { "type": "string" },
+                    "sublabel": { "type": "string" }
+                  },
+                  "required": ["path"],
+                  "additionalProperties": false
+                }
+              ]
+            }
+          },
+          "video_path": { "type": "string" },
+          "num_frames": { "type": "integer", "minimum": 1, "maximum": 64 },
+          "columns": { "type": "integer", "minimum": 1, "maximum": 12 },
+          "cell_width": { "type": "integer", "minimum": 80, "maximum": 2000 },
+          "cell_height": { "type": "integer", "minimum": 80, "maximum": 2000 },
+          "title": { "type": "string" },
+          "subtitle": { "type": "string" },
+          "theme": { "type": "string", "enum": ["dark", "light"] },
+          "fit_mode": { "type": "string", "enum": ["contain", "cover"] },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_package_social",
+      "description": "Transcode and reframe any video for a target social platform preset (tiktok_9x16, reels_9x16, youtube_1080p, youtube_4k, wechat_share, x_twitter, gif, webp_anim) with fit mode and optional max_size_mb bitrate budgeting.",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "media_path": { "type": "string", "minLength": 1 },
+          "preset": {
+            "type": "string",
+            "enum": [
+              "tiktok_9x16",
+              "reels_9x16",
+              "youtube_1080p",
+              "youtube_4k",
+              "wechat_share",
+              "x_twitter",
+              "gif",
+              "webp_anim"
+            ]
+          },
+          "fit_mode": { "type": "string", "enum": ["cover", "contain", "blur_bg"] },
+          "fps": { "type": "number", "minimum": 1, "maximum": 120 },
+          "max_size_mb": { "type": "number", "minimum": 0.1, "maximum": 2000 },
+          "crf": { "type": "integer", "minimum": 0, "maximum": 51 },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["media_path", "preset"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "media_convert",
+      "description": "Universal local format converter for video, audio, and image files (mp4, mov, mkv, webm, gif, webp, mp3, wav, m4a, flac, ogg, aac, png, jpg, bmp, tiff) with resizing and bitrate/quality controls.",
+      "risk": "write",
+      "timeoutMs": 300000,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "media_path": { "type": "string", "minLength": 1 },
+          "output_format": {
+            "type": "string",
+            "enum": [
+              "mp4",
+              "mov",
+              "mkv",
+              "webm",
+              "gif",
+              "webp",
+              "mp3",
+              "wav",
+              "m4a",
+              "flac",
+              "ogg",
+              "aac",
+              "png",
+              "jpg",
+              "jpeg",
+              "bmp",
+              "tiff"
+            ]
+          },
+          "width": { "type": "integer", "minimum": 16, "maximum": 7680 },
+          "height": { "type": "integer", "minimum": 16, "maximum": 4320 },
+          "audio_bitrate": { "type": "string" },
+          "video_bitrate": { "type": "string" },
+          "sample_rate": { "type": "integer", "minimum": 8000, "maximum": 192000 },
+          "channels": { "type": "integer", "enum": [1, 2] },
+          "crf": { "type": "integer", "minimum": 0, "maximum": 51 },
+          "quality": { "type": "integer", "minimum": 1, "maximum": 100 },
+          "output_dir": { "type": "string" },
+          "output_name": { "type": "string" }
+        },
+        "required": ["media_path", "output_format"],
+        "additionalProperties": false
+      }
+    }
+  ]
+}
