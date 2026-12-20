@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import hashlib
 import math
+import mimetypes
 import os
+import re
 import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageOps, features as pil_features
 
@@ -53,10 +63,123 @@ def _format_timestamp(seconds: float) -> str:
     return f"{mins:02d}:{rem:05.2f}"
 
 
-def _resolve_existing_file(path: str, label: str = "Input file") -> Path:
+_URL_STAGE = threading.local()
+
+_KNOWN_MEDIA_EXTS = {
+    ".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".gif", ".webp",
+    ".wav", ".mp3", ".m4a", ".flac", ".ogg", ".aac", ".opus",
+    ".png", ".jpg", ".jpeg", ".bmp", ".tiff", ".tif",
+    ".srt", ".vtt", ".ttf", ".otf", ".ttc",
+}
+_CT_TO_EXT = {
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+    "video/x-matroska": ".mkv",
+    "audio/wav": ".wav",
+    "audio/x-wav": ".wav",
+    "audio/mpeg": ".mp3",
+    "audio/mp4": ".m4a",
+    "audio/flac": ".flac",
+    "audio/ogg": ".ogg",
+    "audio/aac": ".aac",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/bmp": ".bmp",
+    "image/tiff": ".tiff",
+    "text/vtt": ".vtt",
+    "application/x-subrip": ".srt",
+    "text/plain": ".srt",
+}
+
+
+def _is_http_url(value: Optional[str]) -> bool:
+    if not value:
+        return False
+    return str(value).strip().lower().startswith(("http://", "https://"))
+
+
+def _slug_name(text: str, max_len: int = 24) -> str:
+    s = re.sub(r"[^a-zA-Z0-9_-]+", "_", text).strip("_")
+    return s[:max_len] or "media"
+
+
+@contextlib.contextmanager
+def _url_staging_scope() -> Iterator[None]:
+    """Provide a temporary staging directory for http(s):// URL inputs within a composer call."""
+    prev_dir = getattr(_URL_STAGE, "tmpdir", None)
+    prev_cache = getattr(_URL_STAGE, "cache", None)
+    if prev_dir is not None:
+        yield
+        return
+    with tempfile.TemporaryDirectory(prefix="mcs_url_inputs_") as td:
+        _URL_STAGE.tmpdir = Path(td)
+        _URL_STAGE.cache = {}
+        try:
+            yield
+        finally:
+            _URL_STAGE.tmpdir = None
+            _URL_STAGE.cache = None
+
+
+def _download_url_to_stage(url: str, label: str, default_ext: str = ".bin") -> Path:
+    cache: Optional[Dict[str, Path]] = getattr(_URL_STAGE, "cache", None)
+    if cache is not None and url in cache and cache[url].is_file():
+        return cache[url]
+    tmpdir: Optional[Path] = getattr(_URL_STAGE, "tmpdir", None)
+    if tmpdir is None:
+        raise MediaComposerError(f"URL staging directory not initialized while resolving {label}.")
+
+    last_exc: Optional[Exception] = None
+    data = b""
+    ctype = ""
+    for attempt in range(4):
+        req = urllib.request.Request(url, headers={"User-Agent": "media-composer-studio/1.0.2"})
+        try:
+            with urllib.request.urlopen(req, timeout=180) as resp:
+                data = resp.read()
+                ctype = (resp.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            if attempt < 3:
+                time.sleep(1.5 * (attempt + 1))
+    if last_exc is not None:
+        raise MediaComposerError(f"Failed to download {label} URL: {last_exc}") from last_exc
+    if not data:
+        raise MediaComposerError(f"Downloaded {label} URL is empty.")
+
+    url_path = Path(urllib.parse.urlparse(url).path)
+    ext = url_path.suffix.lower()
+    if ext not in _KNOWN_MEDIA_EXTS:
+        ext = _CT_TO_EXT.get(ctype, default_ext)
+    idx = len(cache) if cache is not None else 0
+    dest = tmpdir / f"url_{idx:02d}_{_slug_name(url_path.stem or label)}{ext}"
+    dest.write_bytes(data)
+    if cache is not None:
+        cache[url] = dest
+    return dest
+
+
+def _with_url_staging(fn: Any) -> Any:
+    @functools.wraps(fn)
+    def _wrapped(*args: Any, **kwargs: Any) -> Any:
+        with _url_staging_scope():
+            return fn(*args, **kwargs)
+    return _wrapped
+
+
+def _resolve_existing_file(path: str, label: str = "Input file", default_ext: str = ".bin") -> Path:
     if not path or not str(path).strip():
         raise ValueError(f"{label} path cannot be empty.")
-    p = Path(os.path.expanduser(str(path).strip())).resolve()
+    raw = str(path).strip()
+    if _is_http_url(raw):
+        return _download_url_to_stage(raw, label, default_ext=default_ext)
+    p = Path(os.path.expanduser(raw)).resolve()
     if not p.is_file():
         raise FileNotFoundError(f"{label} not found: {p}")
     return p
@@ -247,17 +370,20 @@ class MediaComposer:
     # ------------------------------------------------------------------
     def probe(self, media_path: str, measure_loudness: bool = False) -> Dict[str, Any]:
         ffmpeg_bin, ffprobe_bin = self._ensure_binaries()
-        info = probe_media(
-            media_path,
-            ffmpeg_bin=ffmpeg_bin,
-            ffprobe_bin=ffprobe_bin,
-            measure_loudness=measure_loudness,
-        )
+        with _url_staging_scope():
+            resolved = _resolve_existing_file(media_path, "Media file")
+            info = probe_media(
+                str(resolved),
+                ffmpeg_bin=ffmpeg_bin,
+                ffprobe_bin=ffprobe_bin,
+                measure_loudness=measure_loudness,
+            )
         return {"ok": True, **info}
 
     # ------------------------------------------------------------------
     # 4. media_concat
     # ------------------------------------------------------------------
+    @_with_url_staging
     def concat(
         self,
         inputs: Sequence[Any],
@@ -343,13 +469,16 @@ class MediaComposer:
             tmp = Path(tmpdir)
             if end_card and isinstance(end_card, dict):
                 card_path = tmp / "end_card.png"
+                logo_src = end_card.get("logo_path")
+                if logo_src and _is_http_url(str(logo_src)):
+                    logo_src = str(_resolve_existing_file(str(logo_src), "End card logo", default_ext=".png"))
                 render_card_image(
                     width=target_w,
                     height=target_h,
                     output_path=card_path,
                     title=end_card.get("title"),
                     subtitle=end_card.get("subtitle"),
-                    logo_path=end_card.get("logo_path"),
+                    logo_path=logo_src,
                     bg_color=str(end_card.get("bg_color") or "#0B0F19"),
                     text_color=str(end_card.get("text_color") or "#FFFFFF"),
                     font_path=end_card.get("font_path") or self.config.default_font_path,
@@ -542,6 +671,7 @@ class MediaComposer:
     # ------------------------------------------------------------------
     # 5. media_trim_speed
     # ------------------------------------------------------------------
+    @_with_url_staging
     def trim_speed(
         self,
         media_path: str,
@@ -676,6 +806,7 @@ class MediaComposer:
     # ------------------------------------------------------------------
     # 6. media_mix_audio
     # ------------------------------------------------------------------
+    @_with_url_staging
     def mix_audio(
         self,
         video_path: Optional[str] = None,
@@ -935,6 +1066,7 @@ class MediaComposer:
         cmd.append(str(out_video))
         run_ffmpeg(cmd)
 
+    @_with_url_staging
     def burn_subtitles(
         self,
         video_path: str,
@@ -963,7 +1095,8 @@ class MediaComposer:
 
         cues: List[CaptionEntry] = []
         if subtitle_path:
-            cues = parse_subtitle_file(subtitle_path)
+            sub_resolved = _resolve_existing_file(subtitle_path, "Subtitle file", default_ext=".srt")
+            cues = parse_subtitle_file(str(sub_resolved))
         elif captions:
             for idx, c in enumerate(captions):
                 s = float(c["start"])
@@ -1064,6 +1197,7 @@ class MediaComposer:
     # ------------------------------------------------------------------
     # 8. media_overlay
     # ------------------------------------------------------------------
+    @_with_url_staging
     def overlay(
         self,
         media_path: str,
@@ -1269,6 +1403,7 @@ class MediaComposer:
         cmd.append(str(out_file))
         run_ffmpeg(cmd)
 
+    @_with_url_staging
     def extract(
         self,
         media_path: str,
@@ -1416,6 +1551,7 @@ class MediaComposer:
     # ------------------------------------------------------------------
     # 10. media_contact_sheet
     # ------------------------------------------------------------------
+    @_with_url_staging
     def contact_sheet(
         self,
         inputs: Optional[Sequence[Any]] = None,
@@ -1597,6 +1733,7 @@ class MediaComposer:
     # ------------------------------------------------------------------
     # 11. media_package_social
     # ------------------------------------------------------------------
+    @_with_url_staging
     def package_social(
         self,
         media_path: str,
@@ -1731,6 +1868,7 @@ class MediaComposer:
     # ------------------------------------------------------------------
     # 12. media_convert
     # ------------------------------------------------------------------
+    @_with_url_staging
     def convert(
         self,
         media_path: str,
@@ -1955,3 +2093,86 @@ class MediaComposer:
             "file_size_bytes": out_probe["file_size_bytes"],
             "probe": out_probe,
         }
+
+    # ------------------------------------------------------------------
+    # 13. media_upload (cross-environment pre-signed PUT/POST upload)
+    # ------------------------------------------------------------------
+    def upload(
+        self,
+        media_path: str,
+        upload_url: str,
+        method: str = "PUT",
+        content_type: Optional[str] = None,
+        headers: Optional[Dict[str, str]] = None,
+        timeout_seconds: float = 300.0,
+    ) -> Dict[str, Any]:
+        if not _is_http_url(upload_url):
+            raise ValueError("`upload_url` must be an http:// or https:// URL.")
+        http_method = (method or "PUT").strip().upper()
+        if http_method not in {"PUT", "POST"}:
+            raise ValueError("`method` must be 'PUT' or 'POST'.")
+
+        with _url_staging_scope():
+            src = _resolve_existing_file(media_path, "Media file")
+            payload = src.read_bytes()
+            size_bytes = len(payload)
+            sha256_hex = hashlib.sha256(payload).hexdigest()
+            guessed_ct, _ = mimetypes.guess_type(str(src))
+            ctype = (content_type or guessed_ct or "application/octet-stream").strip()
+
+            req_headers: Dict[str, str] = {
+                "Content-Type": ctype,
+                "Content-Length": str(size_bytes),
+                "User-Agent": "media-composer-studio/1.0.2",
+            }
+            if isinstance(headers, dict):
+                for k, v in headers.items():
+                    if k and v is not None:
+                        req_headers[str(k)] = str(v)
+
+            last_exc: Optional[Exception] = None
+            status_code = 0
+            resp_body = ""
+            for attempt in range(4):
+                req = urllib.request.Request(
+                    upload_url.strip(),
+                    data=payload,
+                    headers=req_headers,
+                    method=http_method,
+                )
+                try:
+                    with urllib.request.urlopen(req, timeout=max(10.0, float(timeout_seconds))) as resp:
+                        status_code = int(getattr(resp, "status", 200))
+                        resp_body = resp.read().decode("utf-8", errors="replace")[:4000]
+                    last_exc = None
+                    break
+                except urllib.error.HTTPError as exc:
+                    body = ""
+                    try:
+                        body = exc.read().decode("utf-8", errors="replace")[:1500]
+                    except Exception:
+                        pass
+                    last_exc = MediaComposerError(f"Upload HTTP {exc.code}: {body or exc.reason}")
+                    if exc.code in {408, 429, 500, 502, 503, 504} and attempt < 3:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if attempt < 3:
+                        time.sleep(1.5 * (attempt + 1))
+                        continue
+                    break
+
+            if last_exc is not None:
+                raise MediaComposerError(f"Failed to upload {src.name}: {last_exc}") from last_exc
+
+            return {
+                "ok": True,
+                "status_code": status_code,
+                "media_path": str(src),
+                "file_size_bytes": size_bytes,
+                "sha256": sha256_hex,
+                "content_type": ctype,
+                "response_body": resp_body,
+            }

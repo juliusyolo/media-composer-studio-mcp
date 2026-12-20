@@ -415,6 +415,24 @@ TOOL_DEFINITIONS: List[Dict[str, Any]] = [
         },
         "annotations": {"readOnlyHint": False},
     },
+    {
+        "name": "media_upload",
+        "description": "Upload a local media file (or http(s) URL) to a pre-signed HTTP PUT/POST upload URL with automatic retries, returning byte size, SHA-256, and HTTP status.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "media_path": {"type": "string", "minLength": 1},
+                "upload_url": {"type": "string", "minLength": 8},
+                "method": {"type": "string", "enum": ["PUT", "POST"]},
+                "content_type": {"type": "string"},
+                "headers": {"type": "object"},
+                "timeout_seconds": {"type": "number", "minimum": 10, "maximum": 900},
+            },
+            "required": ["media_path", "upload_url"],
+            "additionalProperties": False,
+        },
+        "annotations": {"readOnlyHint": False},
+    },
 ]
 
 
@@ -598,6 +616,17 @@ class MediaComposerMCPServer:
                 quality=args.get("quality"),
                 output_dir=args.get("output_dir"),
                 output_name=args.get("output_name"),
+            )
+        if name == "media_upload":
+            if not args.get("media_path") or not args.get("upload_url"):
+                raise ValueError("`media_path` and `upload_url` are required for `media_upload`.")
+            return self.composer.upload(
+                media_path=str(args["media_path"]),
+                upload_url=str(args["upload_url"]),
+                method=str(args.get("method") or "PUT"),
+                content_type=args.get("content_type"),
+                headers=args.get("headers"),
+                timeout_seconds=float(args.get("timeout_seconds", 300.0)),
             )
         raise ValueError(f"Unknown tool: {name}")
 
