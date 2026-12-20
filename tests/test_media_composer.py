@@ -17,6 +17,7 @@ from PIL import Image, ImageChops, ImageDraw
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
+from media_composer_studio import __version__  # noqa: E402
 from media_composer_studio.captions import parse_srt_or_vtt, wrap_text, load_font  # noqa: E402
 from media_composer_studio.config import MediaComposerConfig  # noqa: E402
 from media_composer_studio.ffmpeg_util import (  # noqa: E402
@@ -160,7 +161,7 @@ class MediaComposerUnitTests(unittest.TestCase):
         manifest = json.loads((ROOT / "manifest.avemo.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["schemaVersion"], "1")
         self.assertEqual(manifest["slug"], "media-composer-studio")
-        self.assertEqual(manifest["version"], "1.0.0")
+        self.assertEqual(manifest["version"], __version__)
         self.assertLessEqual(len(manifest["summary"]), 240)
         self.assertLessEqual(len(manifest["tags"]), 10)
 

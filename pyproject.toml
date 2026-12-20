@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "media-composer-studio-mcp"
-version = "1.0.0"
+version = "1.0.1"
 description = "Universal 100% local, zero-GPU cross-platform MCP service for production video/audio/image assembly: concat with transitions & end cards, trim/speed/crop/rotate, multi-track audio mastering & sidechain ducking, CJK+EN Pillow subtitle burn-in, overlays, frame extraction, labeled contact sheets, social media packaging, and universal format conversion."
 readme = "README.md"
 requires-python = ">=3.9"

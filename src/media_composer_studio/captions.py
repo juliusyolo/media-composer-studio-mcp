@@ -752,7 +752,31 @@ def render_contact_sheet(
 
         img_path = Path(item["image_path"])
         with Image.open(img_path) as raw:
-            im = ImageOps.exif_transpose(raw).convert("RGB")
+            transposed = ImageOps.exif_transpose(raw)
+            has_alpha = (
+                transposed.mode in ("RGBA", "LA")
+                or (transposed.mode == "P" and "transparency" in transposed.info)
+            )
+            if has_alpha:
+                rgba = transposed.convert("RGBA")
+                # Check if alpha channel actually contains non-opaque pixels
+                alpha_extrema = rgba.getchannel("A").getextrema()
+                if alpha_extrema[0] < 255:
+                    dark_theme = (theme or "dark").lower() != "light"
+                    c1 = (30, 36, 46, 255) if dark_theme else (222, 227, 235, 255)
+                    c2 = (44, 52, 66, 255) if dark_theme else (244, 246, 250, 255)
+                    tile = max(12, min(28, min(rgba.width, rgba.height) // 24))
+                    checker = Image.new("RGBA", rgba.size, c1)
+                    cdraw = ImageDraw.Draw(checker)
+                    for cy in range(0, rgba.height, tile):
+                        for cx in range(0, rgba.width, tile):
+                            if ((cx // tile) + (cy // tile)) % 2 == 1:
+                                cdraw.rectangle([cx, cy, cx + tile - 1, cy + tile - 1], fill=c2)
+                    im = Image.alpha_composite(checker, rgba).convert("RGB")
+                else:
+                    im = rgba.convert("RGB")
+            else:
+                im = transposed.convert("RGB")
             iw, ih = cell_width - 2, cell_height - 2
             if (fit_mode or "contain").lower() == "cover":
                 fitted = ImageOps.fit(im, (iw, ih), method=Image.Resampling.LANCZOS)

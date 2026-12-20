@@ -1,7 +1,7 @@
 {
   "schemaVersion": "1",
   "slug": "media-composer-studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Media Composer Studio",
   "summary": "100% local, zero-GPU cross-platform MCP service for production video, audio & image assembly: concat with transitions & end cards, audio mastering with ducking, CJK+EN Pillow subtitles, overlays, contact sheets & social exports.",
   "description": "Turn raw AI clips, voiceovers, BGM, SFX, images, and SRT/VTT subtitles into broadcast-ready social and commercial deliverables **100% locally with zero GPU cost** on macOS, Linux, or Windows.\n\nDesigned as the universal local post-production hub alongside Colab Video Studio, Colab Image Studio, Colab Voice Studio, Colab Music & SFX Studio, and Colab Vision & Enhance Studio.\n\n### Cross-Platform Reliability Architecture\n- **Zero `drawtext` / `libass` dependency**: All styled subtitles, title/end cards, lower-thirds, and labeled contact sheets render via Pillow into transparent RGBA PNGs and composite via FFmpeg's universal `overlay` filter.\n- **Built-in CJK + English Typography**: Automatic system font discovery across macOS (`PingFang` / `STHeiti` / `Hiragino` / `Arial Bold`), Linux (`NotoSansCJK` / `DejaVuSans`), and Windows (`Microsoft YaHei` / `Arial Bold`), plus custom `font_path` override.\n- **Works Out-of-the-Box**: Prefers system `ffmpeg`/`ffprobe` in PATH when installed, seamlessly falling back to bundled `imageio-ffmpeg`.\n- **Universal Playback**: Always exports even-dimension H.264/AAC MP4s (`yuv420p` + `+faststart`) and handles silent video clips gracefully with auto-generated stereo `anullsrc`.\n\n### All 12 Production Tools\n1. `media_list_presets` — Social export presets, aspect ratios, caption styles & transitions.\n2. `media_doctor` — Inspect FFmpeg/FFprobe, Pillow, discovered CJK/Latin fonts & encoders.\n3. `media_probe` — Video/audio/image metadata & optional EBU R128 loudness stats.\n4. `media_concat` — Stitch clips & images (Ken Burns, transitions, fade-in/out, Pillow end cards).\n5. `media_trim_speed` — Trim, speed-ramp (0.25x–4.0x), crop, rotate, flip, reverse & mute.\n6. `media_mix_audio` — Multi-track audio mastering (original + VO + looped BGM + SFX + sidechain ducking + EBU R128 loudnorm).\n7. `media_burn_subtitles` — CJK+EN SRT/VTT or inline cue burn-in via Pillow RGBA overlays.\n8. `media_overlay` — Composite logos, images, PiP videos, and styled text badges/lower-thirds.\n9. `media_extract` — Extract audio tracks, muted video, or PNG/JPG frames.\n10. `media_contact_sheet` — Labeled dark/light PNG showcase grids from media lists or video keyframes.\n11. `media_package_social` — Reframe & export for TikTok, Reels, YouTube 1080p/4K, WeChat, X, GIF & Animated WebP.\n12. `media_convert` — Universal video, audio, and image format converter.",
@@ -28,7 +28,7 @@
     "args": [
       "--quiet",
       "--from",
-      "git+https://github.com/juliusyolo/media-composer-studio-mcp@v1.0.0",
+      "git+https://github.com/juliusyolo/media-composer-studio-mcp@v1.0.1",
       "media-composer-studio-mcp"
     ],
     "env": {
